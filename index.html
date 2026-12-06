@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>Blocky Life</title>
+<style>
+:root{--cd:#fffffff2;--fg:#1c2428;--bd:#d3dde2;--ac:#2f6f8f}
+*{box-sizing:border-box}body{margin:0;overflow:hidden;font:14px/1.4 system-ui,sans-serif;color:var(--fg);touch-action:none;background:#8ecae6}
+canvas{display:block}
+#hud{position:fixed;top:8px;left:8px;right:8px;max-width:420px;background:var(--cd);border-radius:12px;padding:8px 10px}
+.top{display:flex;justify-content:space-between;gap:8px;margin-bottom:6px}
+.bars{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+.b{position:relative;height:16px;background:var(--bd);border-radius:8px;overflow:hidden;font-size:10px}.b i{position:absolute;inset:0 auto 0 0}.b span{position:relative;z-index:1;padding-left:5px;line-height:16px;color:#111}
+#msg{position:fixed;left:8px;bottom:130px;right:8px;max-width:460px;pointer-events:none;text-shadow:0 1px 3px #000;color:#fff}#msg p{margin:2px 0}.bad{color:#ff9a9a}.good{color:#9af0b4}
+#pr{position:fixed;bottom:84px;left:50%;transform:translateX(-50%);display:none}
+button{padding:10px 14px;margin:3px;border:0;border-radius:10px;background:var(--ac);color:#fff;font:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #f0b429}
+.ov{position:fixed;inset:0;background:#0007;display:flex;align-items:center;justify-content:center;padding:12px;z-index:9}
+.mb{background:#fff;border-radius:14px;padding:16px;max-width:420px;width:100%;max-height:90vh;overflow:auto}.mb button{display:block;width:100%;text-align:left;margin:6px 0}
+.mb h1,.mb h3{margin:.2em 0}.mb label{display:block;margin:8px 0}.mb input,.mb select{width:100%;padding:8px;border-radius:8px;border:1px solid var(--bd);font:inherit}
+@media(prefers-color-scheme:dark){.mb{background:#1b2429;color:#e6edf0}.mb input,.mb select{background:#11181c;color:#e6edf0;border-color:#2f3d44}}
+#side{position:fixed;top:8px;right:8px;width:190px;display:flex;flex-direction:column;gap:6px}
+#side button{margin:0;padding:6px 10px;font-size:12px}
+#fm{background:var(--cd);border-radius:12px;padding:8px 10px;font-size:12px}#fm summary{cursor:pointer;font-weight:600}
+.fr{margin:5px 0}.ab{height:6px;background:var(--bd);border-radius:3px;margin-top:2px}.ab i{display:block;height:100%;background:#e0709a;border-radius:3px}
+#bar{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);width:min(580px,calc(100% - 16px));background:var(--cd);border-radius:12px;padding:6px 8px}
+#bar div{display:flex;gap:6px}#bar input{flex:1;min-width:0;padding:9px;border-radius:8px;border:1px solid var(--bd);font:inherit}#bar small{display:block;margin-bottom:3px;color:#456}
+@media(max-width:700px){#side{top:100px}}
+</style></head><body>
+<div id="hud" hidden></div>
+<div id="side" hidden><button id="aib" onclick="aiMenu()"></button><details id="fm"><summary id="fs"></summary><div id="fl"></div><div id="fc"></div></details></div>
+<div id="msg"></div><div id="pr"><button id="act"></button></div>
+<div id="bar" hidden><small id="to"></small><div><input id="say" maxlength="200" placeholder="What do you do or say? e.g. “I hug mum and say sorry”" autocomplete="off"><button id="sb">Send</button></div></div>
+<div id="modal"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=s=>document.querySelector(s),R=(a,b)=>Math.floor(Math.random()*(b-a+1))+a,P=a=>a[R(0,a.length-1)],C=(v,a=0,b=100)=>Math.max(a,Math.min(b,v));
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const MN="Liam Noah Ethan Lucas Mason Leo Adam Ben Max Sam Daniel Oscar".split(" "),FN="Emma Mia Olivia Zoe Lily Nora Eva Anna Ella Ivy Grace Ruby".split(" "),LN="Smith Brown Kovacs Miller Novak Rossi Klein Silva Evans Moore".split(" ");
+const JOBS=[["Cashier",22e3,1,0],["Cook",28e3,1,0],["Teacher",42e3,2,1],["Nurse",52e3,2,1],["Programmer",75e3,2,2],["Doctor",115e3,2,5]];
+const CL=[["T-shirt",20,2],["Jeans",50,3],["Nice jacket",120,5],["Suit / dress",250,8],["Designer outfit",700,12]];
+const HO=[["Rent a studio",600,600],["Rent an apartment",1000,1000],["Buy a small house",450,12000]];
+// label, kindness, honesty, rudeness, base affection
+const ACTS={chat:["Have a chat",1,0,0,3],compliment:["Compliment them",1,0,0,5],joke:["Tell a joke",0,0,0,4],help:["Help / cook for them",2,0,0,6],gift:["Give a gift ($25)",1,0,0,8],lie:["Tell a white lie",0,-2,0,2],argue:["Pick an argument",0,0,2,-8],insult:["Insult them",0,0,3,-15],cry:["Cry for attention",0,0,0,2],giggle:["Giggle at them",1,0,0,5]};
+let G=null,MO=0,MI=[],near=null,me=null;const MS={},TG={};
+
+/* ================= 3D WORLD ================= */
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x8ecae6);scene.fog=new THREE.Fog(0x8ecae6,45,95);
+const cam=new THREE.PerspectiveCamera(55,innerWidth/innerHeight,.1,200),rd=new THREE.WebGLRenderer({antialias:true});
+rd.setSize(innerWidth,innerHeight);rd.setPixelRatio(Math.min(devicePixelRatio,2));document.body.prepend(rd.domElement);
+scene.add(new THREE.HemisphereLight(0xffffff,0x557755,.95));const sun=new THREE.DirectionalLight(0xffffff,.55);sun.position.set(20,40,10);scene.add(sun);
+addEventListener("resize",()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();rd.setSize(innerWidth,innerHeight)});
+const box=(w,h,d,c,x,y,z)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshLambertMaterial({color:c}));m.position.set(x,y,z);scene.add(m);return m};
+function label(t,w){const c=document.createElement("canvas");c.width=256;c.height=64;const g=c.getContext("2d");g.fillStyle="#000a";g.fillRect(0,0,256,64);g.fillStyle="#fff";g.font="bold "+(t.length>11?26:34)+"px sans-serif";g.textAlign="center";g.fillText(t,128,45);
+ const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c)}));s.scale.set(w,w/4,1);return s}
+box(220,1,220,0x6bbf59,0,-.5,0);box(8,.1,110,0x4a4f55,0,.03,0);box(110,.1,8,0x4a4f55,0,.03,0);
+// name, x, z, colour, has building
+const PL=[["Home",-16,-13,0xe76f51,1],["School",16,-13,0xf4a261,1],["Office",-16,13,0x457b9d,1],["Shop",16,13,0x9b5de5,1],["Café",-34,0,0xc08552,1],["Park",34,0,0x2d6a4f,0],["Clinic",0,-28,0xdadada,1]];
+const BL=[];
+PL.forEach(p=>{const[n,x,z,c,b]=p;
+ if(b){box(10,7,8,c,x,3.5,z);box(11,1,9,0x333333,x,7.5,z);BL.push([x,z,5.8,4.8])}
+ else{box(16,.15,16,0x8bd17c,x,.1,z);for(let i=0;i<9;i++){const tx=x+R(-6,6),tz=z+R(-6,6);box(.8,2.5,.8,0x6b4423,tx,1.25,tz);box(3,3,3,0x2d8a3e,tx,3.8,tz)}}
+ p.door=Math.abs(z)>1?[x,z+(z<0?6:-6)]:[x+(x<0?7:-7),z];
+ const d=box(3,.2,3,0xffd23f,p.door[0],.15,p.door[1]);const l=label(n,9);l.position.set(x,b?9.5:7,z);scene.add(l)});
+function limb(g,w,h,d,c,x,y){const e=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshLambertMaterial({color:c}));e.geometry.translate(0,-h/2,0);e.position.set(x,y,0);g.add(e);return e}
+function avatar(shirt,skin,hair){const g=new THREE.Group();
+ limb(g,1,1.2,.6,shirt,0,2.8);limb(g,.9,.9,.9,skin,0,3.9);limb(g,.95,.3,.95,hair,0,4.2);
+ g.aL=limb(g,.3,1.1,.3,skin,-.65,2.8);g.aR=limb(g,.3,1.1,.3,skin,.65,2.8);g.lL=limb(g,.4,1.4,.4,0x333b55,-.25,1.4);g.lR=limb(g,.4,1.4,.4,0x333b55,.25,1.4);scene.add(g);return g}
+const swing=(g,s)=>{g.lL.rotation.x=s;g.lR.rotation.x=-s;g.aL.rotation.x=-s;g.aR.rotation.x=s};
+const scl=a=>a<5?.5:a<13?.75:a<18?.9:1;
+const hit=(x,z)=>Math.abs(x)>58||Math.abs(z)>58||BL.some(b=>Math.abs(x-b[0])<b[2]&&Math.abs(z-b[1])<b[3]);
+function bind(n,x,z){const m=avatar(P([0xe63946,0x2a9d8f,0xf4a261,0x6a4c93,0xffb703]),P([0xf1c27d,0xc68642,0x8d5524,0xffdbac]),P([0x222222,0x6b4423,0xd4a017]));
+ m.scale.setScalar(scl(n.age));m.position.set(x,0,z);const l=label(tag(n),5);l.position.y=5.4;m.add(l);MS[n.id]=m}
+const tag=n=>["parent","sibling","child","partner","spouse"].includes(n.role)?roleL(n)+" "+n.name.split(" ")[0]:n.name.split(" ")[0];
+function relabel(n){const m=MS[n.id];if(!m)return;m.children.filter(c=>c.isSprite).forEach(c=>m.remove(c));const l=label(tag(n),5);l.position.y=5.4;m.add(l)}
+function unbind(n){scene.remove(MS[n.id]);delete MS[n.id]}
+function tgt(n,m){const x=m.position.x,z=m.position.z;
+ if(n.role=="parent"||n.role=="sibling"||n.role=="child")return[R(-24,-8),R(-9,-6)];
+ if(Math.abs(z)<4)return[R(-50,50),z];if(Math.abs(x)<4)return[x,R(-22,22)];return[x,0]}
+
+/* ================= people & NPC "AI" ================= */
+function mk(g,age,role,sn){return{id:Math.random().toString(36).slice(2),name:P(g=="m"?MN:FN)+" "+sn,g,age,role,aff:role=="parent"||role=="sibling"?60:30,trust:50,likes:"any",eng:0,tog:0,seen:1,st:"",mem:[],notes:[],hist:[],sav:R(0,800),
+ p:{warm:R(15,95),temper:R(10,90),roman:R(20,95),honest:R(20,95)},need:{eat:R(60,100),sleep:R(60,100),wash:R(60,100)}}}
+const L={good:["That means a lot to me!","You always know how to make me smile.","I'm really glad you did that.","Honestly, you're wonderful."],ok:["Hm, okay. Thanks.","Sure, I guess.","That was nice enough.","Alright."],bad:["Wow. I didn't expect that from you.","That really hurt.","Please don't talk to me like that.","I need some space."]};
+// Replies depend on personality, memory of your recent choices, your reputation and their own needs.
+function reply(n,id,t,caught){
+ if(id=="cry")return t=="bad"?"Not again... please stop crying!":"Shh, I'm here, little one.";
+ if(caught)return "I know that's not true. I thought we were honest with each other.";
+ let s=P(L[t]);const rep=G.t.kind-G.t.rude*2;
+ if(n.mem.slice(-4).filter(x=>x==id).length>=3)s="You keep doing the same thing... "+s;
+ if(t=="bad"&&rep>8)s+=" That's not like you.";
+ if(t=="good"&&rep<-6)s+=" Which is rare, coming from you.";
+ if(n.st)s+=` (I'm so ${n.st} today, though.)`;
+ return s}
+function inter(n,id,q){const a=ACTS[id],p=n.p;
+ if(id=="gift"){if(G.money<25){log("Not enough money.","bad");return hud()}G.money-=25}
+ G.t.kind+=a[1];G.t.honest+=a[2];G.t.rude+=a[3];
+ let d=a[4],caught=0;
+ if(["compliment","gift","chat","help","giggle","joke"].includes(id))d*=.6+p.warm/100;
+ if(id=="argue"||id=="insult")d*=.6+p.temper/100;
+ if(["compliment","gift"].includes(id)&&(n.role=="partner"||n.role=="spouse"))d*=.5+p.roman/80;
+ if(id=="cry")d=p.temper>65?-3:3;
+ if(id=="lie"&&Math.random()<p.honest/150){d=-10;n.trust-=15;caught=1}
+ const rep=G.t.kind-G.t.rude*2;d+=rep>8?1.5:rep<-6?-2:0;
+ n.aff=C(n.aff+d);n.trust=C(n.trust+(d>0?2:-4));n.seen=1;n.mem.push(id);if(n.mem.length>12)n.mem.shift();
+ G.mood+=d>0?2:d<-5?-3:0;
+ log(`${n.name}: “${reply(n,id,d>=4?"good":d>0?"ok":"bad",caught)}”`,d<0?"bad":"");q||use(5)}
+const roleL=n=>({parent:n.g=="f"?"Mother":"Father",sibling:n.g=="f"?"Sister":"Brother",child:n.g=="f"?"Daughter":"Son",partner:"Partner",spouse:"Spouse",friend:"Friend"}[n.role]);
+const sp=()=>G.ppl.find(p=>p.role=="spouse"),pt=()=>G.ppl.find(p=>p.role=="partner"||p.role=="spouse");
+const lk=()=>C(G.look+Math.min(25,G.outfit.reduce((a,b)=>a+b,0)));
+function pm(n){const o=[],I=k=>o.push([ACTS[k][0],()=>inter(n,k)]);
+ if(G.age<5)["giggle","cry"].forEach(I);else["chat","compliment","joke","help","gift","lie","argue","insult"].forEach(I);
+ if(G.age>=18&&n.age>=18){
+  if(n.role=="friend"&&(G.pref=="any"||G.pref==n.g))o.push(["Ask out on a date 💌",()=>ask(n)]);
+  if(n.role=="partner"||n.role=="spouse")o.push(["Go on a date ($30)",()=>buy(30,()=>{const d=8*(.6+n.p.roman/100);n.aff=C(n.aff+d);n.trust=C(n.trust+2);n.seen=1;G.mood+=8;G.t.kind+=1;log(`Date with ${n.name}: “${reply(n,"date",d>=5?"good":"ok")}”`)})],[n.g!=G.g?"Try for a baby 👶":"Adopt a baby ($4,000) 👶",()=>fam(n)]);
+  if(n.role=="partner"&&G.ring&&!n.eng)o.push(["Propose 💍",()=>propose(n)]);
+  if(n.role=="partner"&&n.eng)o.push(["Hold the wedding ($2,000) 💒",()=>buy(2e3,()=>{n.role="spouse";n.eng=0;relabel(n);G.mood+=20;log(`You married ${n.name}! 💒`,"good")})]);
+  if(n.role=="partner")o.push(["Break up 💔",()=>brk(n)]);
+ }
+ o.push(["Close"]);
+ M(`${n.name} (${roleL(n)}, ${n.age})`,o,`Affection ${Math.round(n.aff)} · Trust ${Math.round(n.trust)}${n.st?" · seems "+n.st:""}${n.role=="partner"&&!n.eng&&n.sav>1500?" · seems to be saving up for something…":""}`)}
+function ask(n){if(pt()){log(`You're already with ${pt().name}.`,"bad");return hud()}
+ if((n.likes=="any"||n.likes==G.g)&&n.aff>=50&&n.trust>=40){n.role="partner";n.tog=0;relabel(n);G.mood+=15;log(`${n.name} said yes! You're a couple now. 💕`,"good")}
+ else{G.mood-=6;log(n.likes!="any"&&n.likes!=G.g?`${n.name}: “I'm flattered, but I'm not into that. Friends?”`:`${n.name}: “I don't think we know each other well enough yet.”`,"bad")}use(5)}
+function propose(n){if(n.aff>=65&&Math.random()<(n.aff+n.trust)/200){n.eng=1;G.ring=0;G.mood+=25;log(`${n.name} said YES! You're engaged! 💍`,"good")}else{n.aff=C(n.aff-30);G.mood-=20;G.heart=3;log(`${n.name}: “I'm not ready for this.” Ouch.`,"bad")}use(5)}
+function brk(n){M(`Break up with ${n.name}?`,[["Yes, end it",()=>{n.role="friend";n.eng=0;relabel(n);n.aff=C(n.aff-40);G.heart=6;G.mood-=25;G.t.kind-=2;log(`You broke up with ${n.name}. It's sad for both of you.`,"bad");use(5)}],["No"]])}
+function addPerson(n,x,z){G.ppl.push(n);bind(n,x,z)}
+function fam(n){if(Math.min(G.age,n.age)>=45){log("It feels too late for a baby now.");return hud()}
+ const add=()=>{const c=mk(P(["m","f"]),0,"child",G.sn);c.aff=90;addPerson(c,-16,-7);G.mood+=20;log(`👶 Welcome to the world, ${c.name.split(" ")[0]}!`,"good")};
+ if(n.g!=G.g){if(Math.random()<.55)add();else log("No baby this time… keep trying.");use(8)}else buy(4e3,add)}
+function meet(){
+ if(Math.random()<.4+lk()/250+G.mood/400){
+  const kid=G.age<18,g=kid||Math.random()>.75?P(["m","f"]):(G.pref=="any"?P(["m","f"]):G.pref);
+  const n=mk(g,kid?C(G.age+R(-2,2),5,17):R(Math.max(18,G.age-5),G.age+6),"friend",P(LN));n.aff=35;
+  n.likes=Math.random()>.85?P(["m","f"]):P([G.g,"any"]);
+  addPerson(n,me.position.x+R(-4,4),me.position.z+R(3,6));log(`You met ${n.name} (${n.age}). They seem ${n.p.warm>60?"warm":"reserved"}${n.p.temper>70?" and a bit fiery":""}. Walk up and press E to talk.`,"good");
+  const f=G.ppl.filter(x=>x.role=="friend");if(f.length>10){const w=f.sort((a,b)=>a.aff-b.aff)[0];unbind(w);G.ppl=G.ppl.filter(x=>x!=w)}
+ }else log("Nobody interesting around this time.");
+ G.mood+=4;use(8)}
+
+/* ================= life engine ================= */
+function log(m,c){G.log.push([m,c||""]);if(G.log.length>60)G.log.shift()}
+function clampAll(){["food","hyg","en","mood","hp","smart","look","grade"].forEach(k=>G[k]=C(G[k]));G.money=Math.max(0,G.money)}
+function adv(s){G.food-=s*.45;G.hyg-=s*.3;G.en-=s*.35;G.mt+=s;while(G.mt>=45&&!G.over){G.mt-=45;endMonth()}clampAll()}
+function use(s){adv(s||6);save();hud()}
+function buy(c,f,s){if(G.money<c){log("Not enough money.","bad");return hud()}G.money-=c;f();use(s)}
+const stage=()=>G.age<1?"Baby":G.age<5?"Toddler":G.age<13?"Child":G.age<18?"Teen":"Adult";
+function die(w){G.over=w;log(`Your life ended at ${G.age} (${w}).`,"bad")}
+function endMonth(){
+ G.mon++;
+ if(G.age<5){G.food=Math.max(G.food,60);G.hyg=Math.max(G.hyg,60);G.en=Math.max(G.en,60)}else if(G.age<18){G.food=Math.max(G.food,50);if(!G.sch){G.grade-=2}G.sch=0}
+ if(G.age>=18){
+  if(G.job){if(G.worked>0){const g=Math.round(G.job.sal/12*Math.min(1,G.worked/2)),t=Math.round(g*.2);G.money+=g-t;G.exp+=1/12;G.job.w=0;log(`Salary $${g}, income tax −$${t}.`)}else if(++G.job.w>=2){log("You were fired for skipping work.","bad");G.job=null}}
+  if(sp())G.money+=500;
+  const bill=(G.home?G.home.r:0)+G.ppl.filter(p=>p.role=="child"&&p.age<18).length*200;
+  if(bill){if(G.money>=bill){G.money-=bill;G.miss=0}else{G.miss++;log(`You couldn't pay your $${bill} bills!`,"bad");if(G.miss>=2&&G.home&&G.home.r>0){G.home=null;log("You were evicted. You're homeless now.","bad")}}}
+  if(!G.home){G.mood-=8;G.hyg-=10;G.hp-=2}
+ }
+ G.worked=0;
+ if(G.food<=0){G.hp-=10;log("You're starving.","bad")}
+ if(G.hyg<20)G.mood-=3;
+ if(G.en<=0){G.en=40;G.hp-=5;log("You collapsed from exhaustion.","bad")}
+ if(G.heart>0){G.heart--;G.mood-=7}
+ if(G.age>=18&&!pt()){G.lone++;if(G.lone>6)G.mood-=2;if(G.lone>12)G.mood-=2}else G.lone=0;
+ if(!G.dep)G.mood+=Math.round((60-G.mood)/10);
+ G.low=G.mood<25?G.low+1:0;
+ if(G.low>=3&&!G.dep){G.dep=1;log("You've felt low for a long time. This may be depression. A therapist at the Clinic could help.","bad")}
+ if(G.dep&&G.mood>=45){G.dep=0;log("You feel like yourself again.","good")}
+ G.ppl.forEach(n=>{
+  Object.keys(n.need).forEach(k=>{n.need[k]=C(n.need[k]-R(5,25));if(n.need[k]<30&&Math.random()<.6)n.need[k]=85});
+  const m=Object.entries(n.need).sort((a,b)=>a[1]-b[1])[0];n.st=m[1]<35?{eat:"hungry",sleep:"tired",wash:"grubby"}[m[0]]:"";
+  if(!n.seen)n.aff=C(n.aff-(n.role=="partner"||n.role=="spouse"?4:1.5));n.seen=0;
+  if(n.role=="partner"||n.role=="spouse"){n.tog++;n.sav+=R(80,350)}
+ });
+ const pr=G.ppl.find(n=>n.role=="partner");
+ if(pr){
+  if(pr.aff<15){pr.role="friend";pr.eng=0;relabel(pr);G.heart=6;G.mood-=25;log(`${pr.name} broke up with you. It hurts.`,"bad")}
+  else if(!pr.eng&&pr.tog>=10&&pr.aff>=80&&pr.sav>=2500&&G.age>=18&&!MO)M("💍 A surprise!",[["Say yes!",()=>{pr.eng=1;pr.sav-=2500;G.mood+=25;log(`You said YES to ${pr.name}! You're engaged! 💍`,"good");hud()}],["Say no",()=>{pr.aff=C(pr.aff-35);pr.trust=C(pr.trust-20);G.mood-=5;log(`You turned ${pr.name} down. The air is heavy.`,"bad");hud()}]],`${pr.name} has been saving up, and is now down on one knee with a ring.`);
+ }
+ const e=R(1,100);
+ if(e<=6){G.hp-=12;log("You caught the flu.","bad")}else if(e<=10){const f=R(20,150);G.money+=f;log(`You found $${f} on the street.`,"good")}else if(e<=14&&G.age>=18){const f=R(60,300);G.money-=f;log(`Unexpected expense: $${f}.`,"bad")}
+ if(G.mon%12==0){G.age++;log(`🎂 Happy birthday! You're ${G.age}.`,"good");G.ppl.forEach(n=>{n.age++;if(MS[n.id])MS[n.id].scale.setScalar(scl(n.age))});me.scale.setScalar(scl(G.age));
+  if(G.job)G.job.sal=Math.round(G.job.sal*1.04);
+  if(G.age==5)log("You can start school now. Visit the School!");
+  if(G.age==18)grad();
+  G.ppl.filter(n=>n.age>74&&Math.random()<(n.age-72)*.04).forEach(n=>{unbind(n);G.ppl=G.ppl.filter(x=>x!=n);G.mood-=25;log(`${n.name} (${roleL(n)}) passed away. 💔`,"bad")});
+  if(G.age<14&&G.age>1&&Math.random()<.08&&G.ppl.some(x=>x.role=="parent")){const s=mk(P(["m","f"]),0,"sibling",G.sn);addPerson(s,-16,-7);log(`You have a new little sibling: ${s.name}!`,"good")}
+  if(G.age>=100||(G.age>=60&&Math.random()<(G.age-58)*.02))die("old age");
+ }
+ if(G.hp<=0)die("poor health");
+ if(G.over)over()}
+function grad(){G.edu=G.grade>=40?1:0;log(`🎓 You finished school with a ${Math.round(G.grade)}% average.${G.edu?"":" Without a diploma, only odd jobs are open to you."}`,G.edu?"good":"bad");
+ if(!MO)M("You're 18!",[["Stay with your parents ($150/mo)",()=>{G.home={n:"Parents' home",r:150};hud()}],["Move out (you'll need to rent or buy a place at the Shop)",()=>{G.home=null;log("You moved out. Visit the Shop to find a home!");hud()}]],"What now?")}
+function over(){const k=G.ppl.filter(x=>x.role=="child").length;try{localStorage.removeItem("blife")}catch(e){}
+ M("🕊️ Life over",[["Live another life",()=>{location.reload()}]],`${esc(G.name)} ${esc(G.sn)} died at ${G.age} (${G.over}). Savings $${Math.round(G.money)} · Children: ${k} · ${sp()?"Married":"Not married"}`)}
+
+/* ================= places ================= */
+function stay(lbl,f){return[lbl,f]}
+const MENU={
+Home(){if(!G.home){log("You have no home. Browse homes at the Shop.","bad");return hud()}
+ M("🏠 "+G.home.n,[["😴 Sleep",()=>{G.en+=70;G.hp+=2;log("You slept well.");use(15)}],["🚿 Shower",()=>{G.hyg+=65;log("You took a hot shower.");use(4)}],
+  G.age<18?["🍽️ Family meal (free)",()=>{G.food+=45;log("You ate with your family.");use(5)}]:["🍳 Cook ($6)",()=>buy(6,()=>{G.food+=35;G.hp+=1;log("You cooked a simple meal.")},6)],
+  ...(G.age<13?[["🧸 Play",()=>{G.mood+=10;G.smart+=1;log("You played.");use(8)}]]:[]),["Leave"]])},
+School(){if(G.age<5||G.age>=18){log(G.age<5?"You're too young for school.":"School is for kids and teens.","bad");return hud()}
+ M("🏫 School",[["📖 Attend class",()=>{G.grade+=(G.smart-50)/20+R(0,2);G.smart+=1;G.mood-=2;G.sch=1;log("A day at school.");use(12)}],["📚 Homework",()=>{G.grade+=2;G.smart+=1;G.mood-=2;G.sch=1;log("You did your homework.");use(8)}],["🧑‍🤝‍🧑 Hang out with classmates",meet],["Leave"]])},
+Office(){if(G.age<18){log("Offices are for adults.","bad");return hud()}
+ const o=[];
+ if(G.job){o.push(["💼 Work a shift",()=>{G.worked++;G.mood-=2;log(`You worked as ${G.job.n}.`);use(12)}],["🚪 Quit your job",()=>{G.job=null;log("You quit your job.");hud()}])}
+ else o.push(["🔎 Apply for a job…",jobs],["🧰 Odd jobs ($40–90, untaxed)",()=>{const m=R(40,90);G.money+=m;log(`Odd jobs: you earned $${m}.`);use(10)}]);
+ o.push(["📖 Study (+smarts)",()=>{G.smart+=2;G.en-=3;log("You studied for a while.");use(8)}]);
+ if(G.edu<2&&G.grade>=55)o.push(["🎓 University lecture ($700)",()=>buy(700,()=>{G.uni++;G.smart+=.5;log(`Lecture ${G.uni}/24.`);if(G.uni>=24){G.edu=2;log("🎓 You earned your degree!","good")}},8)]);
+ o.push(["Leave"]);M("🏢 Office",o)},
+Shop(){M("🛍️ Shop",[["👕 Clothes",clothes],...(G.age>=18?[["🏠 Browse homes",housing],["💍 Engagement ring",rings]]:[]),["Leave"]])},
+"Café"(){if(G.age<5){log("Too young for the café.","bad");return hud()}
+ M("☕ Café",[["🍝 Meal ($45)",()=>buy(45,()=>{G.food+=55;G.mood+=6;log("A lovely meal.")},8)],["🥤 Drink ($5)",()=>buy(5,()=>{G.food+=8;G.mood+=3;log("A nice drink.")},3)],["🧑‍🤝‍🧑 Meet people",meet],["Leave"]])},
+Park(){M("🌳 Park",[["🎈 Play & relax",()=>{G.mood+=10;G.hp+=1;log("You enjoyed the fresh air.");use(8)}],...(G.age>=13?[["🏃 Exercise",()=>{G.hp+=3;G.en-=5;G.mood+=4;G.look+=.3;log("You worked out.");use(8)}]]:[]),["🧑‍🤝‍🧑 Meet people",meet],["Leave"]])},
+Clinic(){M("🏥 Clinic",[["🩺 Doctor ($150)",()=>buy(150,()=>{G.hp+=30;log("The doctors patched you up.")},8)],...(G.age>=13?[["🛋️ Therapist ($80)",()=>buy(80,()=>{G.mood+=25;G.low=0;log("The session helped.","good")},8)]]:[]),["Leave"]])}};
+function jobs(){M("Apply for a job",JOBS.map(j=>{const[n,s,e,x]=j;return[`${n} · $${s.toLocaleString()}/yr${e>1?" · degree":""}${x?` · ${x}y experience`:""}`,()=>{
+ if(G.edu<e)log(`${n} requires ${e>1?"a university degree":"a school diploma"}.`,"bad");
+ else if(G.exp<x)log(`${n} requires ${x} years of experience.`,"bad");
+ else if(Math.random()*100<40+G.smart/2+lk()/5+G.exp*3)G.job={n,sal:s,w:0},log(`You got the job: ${n}! 🎉`,"good");
+ else log(`Your ${n} application was rejected.`,"bad");use(5)}]}).concat([["Cancel"]]))}
+function clothes(){M("Clothes",CL.map(c=>[`${c[0]} ($${c[1]})`,()=>{if(G.money<c[1])log("Not enough money.","bad");else{G.money-=c[1];G.outfit.push(c[2]);log(`You bought: ${c[0].toLowerCase()}. Looking good!`)}hud()}]).concat([["Close"]]))}
+function housing(){M("Homes",HO.map(h=>[`${h[0]} ($${h[2].toLocaleString()} upfront, $${h[1]}/mo)`,()=>{if(G.money<h[2])log("You can't afford the upfront cost.","bad");else{G.money-=h[2];G.home={n:h[0].replace(/^(Rent an?|Buy a) /,""),r:h[1]};G.miss=0;log(`You moved into your ${G.home.n}.`,"good")}hud()}]).concat([["Close"]]))}
+function rings(){M("Ring",[["Simple ring ($800)",()=>ring(800)],["Diamond ring ($3,000)",()=>ring(3e3)],["Close"]])}
+function ring(p){if(G.money<p)log("Can't afford that.","bad");else{G.money-=p;G.ring=1;log("You bought an engagement ring 💍","good")}hud()}
+
+/* ================= UI & loop ================= */
+function M(t,items,txt){MO=1;MI=items.map(x=>()=>{const fv={};document.querySelectorAll("#modal input,#modal select").forEach(e=>fv[e.id]=e.value);X();x[1]&&x[1](fv)});$("#modal").innerHTML=`<div class=ov><div class=mb><h3>${t}</h3>${txt?`<p>${txt}</p>`:""}${items.map((x,i)=>`<button onclick="MI[${i}]()">${x[0]}</button>`).join("")}</div></div>`}
+function X(){MO=0;$("#modal").innerHTML=""}
+const ls=()=>{try{return localStorage.getItem("blife")}catch(e){return null}};
+function save(){try{localStorage.setItem("blife",JSON.stringify(G))}catch(e){}}
+function hud(){if(!G)return;const bar=(l,v,c)=>`<div class=b><span>${l}</span><i style="width:${Math.round(v)}%;background:${c}"></i></div>`;
+ const ch=[G.job?"💼 "+G.job.n:G.age>=18?"Unemployed":"",G.home?"🏠 "+G.home.n:"🥶 Homeless",G.ring?"💍":"",G.dep?"😞 Depressed":"",G.heart?"💔 Heartbroken":"",G.lone>12?"🫥 Lonely":""].filter(Boolean).join(" · ");
+ $("#hud").innerHTML=`<div class=top><b>${esc(G.name)} ${esc(G.sn)}</b><span>${G.age<1?G.mon+" mo":G.age+" y"} · ${stage()}</span><b>💰 $${Math.round(G.money)}</b></div><div class=bars>${bar("🍔",G.food,"#e8a33d")}${bar("🚿",G.hyg,"#4cc0ea")}${bar("😴",G.en,"#9b82ea")}${bar("🙂",G.mood,"#ea7fa5")}${bar("❤️",G.hp,"#e85d5d")}</div><small>${ch}</small>`;
+ $("#msg").innerHTML=G.log.slice(-6).map(([m,c])=>`<p class="${c}">${m}</p>`).join("");side()}
+const keys={};let joy=null,walk=0,acc=0;
+const typing=()=>document.activeElement&&document.activeElement.tagName=="INPUT";addEventListener("keydown",e=>{if(typing())return;keys[e.key.toLowerCase()]=1;if(e.key.toLowerCase()=="e")interact()});addEventListener("keyup",e=>keys[e.key.toLowerCase()]=0);
+rd.domElement.addEventListener("pointerdown",e=>joy={x:e.clientX,y:e.clientY,dx:0,dy:0});
+addEventListener("pointermove",e=>{if(joy){joy.dx=e.clientX-joy.x;joy.dy=e.clientY-joy.y}});addEventListener("pointerup",()=>joy=null);
+$("#act").onclick=()=>interact();
+function interact(){if(near&&!MO&&G&&!G.over)near.f()}
+function step(dt){
+ let dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),dz=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);
+ if(joy){dx=C(joy.dx/45,-1,1);dz=C(joy.dy/45,-1,1)}
+ const l=Math.hypot(dx,dz);if(l>1){dx/=l;dz/=l}
+ if(l>.1){const v=G.age<5?3:7,nx=me.position.x+dx*v*dt,nz=me.position.z+dz*v*dt;if(!hit(nx,me.position.z))me.position.x=nx;if(!hit(me.position.x,nz))me.position.z=nz;me.rotation.y=Math.atan2(dx,dz);walk+=dt*10;swing(me,Math.sin(walk)*.7)}else swing(me,0);
+ cam.position.set(me.position.x,14,me.position.z+16);cam.lookAt(me.position.x,2,me.position.z);
+ let best=null,bd=99,tn=null,td=4.6;
+ G.ppl.forEach(n=>{const m=MS[n.id];if(!m)return;const d=m.position.distanceTo(me.position);if(d<td){td=d;tn=n}
+  if(d<4.5){swing(m,0)}else{let t=TG[n.id];if(!t||Math.hypot(t[0]-m.position.x,t[1]-m.position.z)<.6)t=TG[n.id]=tgt(n,m);
+   const ex=t[0]-m.position.x,ez=t[1]-m.position.z,el=Math.hypot(ex,ez)||1;m.position.x+=ex/el*2*dt;m.position.z+=ez/el*2*dt;m.rotation.y=Math.atan2(ex,ez);swing(m,Math.sin(walk+n.age)*.6)}
+  if(d<3.8&&d<bd){bd=d;best={t:"Talk to "+n.name.split(" ")[0],f:()=>pm(n)}}});
+ PL.forEach(p=>{const d=Math.hypot(me.position.x-p.door[0],me.position.z-p.door[1]);if(d<3.4&&d<bd){bd=d;best={t:"Enter "+p[0],f:MENU[p[0]]}}});
+ talkN=tn;near=best;$("#pr").style.display=best?"block":"none";if(best)$("#act").textContent="E · "+best.t;
+ adv(dt);if((acc+=dt)>.3){acc=0;hud();if(G.over)over()}}
+const clock=new THREE.Clock();
+(function loop(){requestAnimationFrame(loop);const dt=Math.min(clock.getDelta(),.1);if(G&&!MO&&!G.over)step(dt);rd.render(scene,cam)})();
+function begin(){me=avatar(G.g=="m"?0x3a86ff:0xff5d9e,0xf1c27d,0x4a2c17);me.scale.setScalar(scl(G.age));me.position.set(-16,0,-7);$("#hud").hidden=$("#side").hidden=$("#bar").hidden=false;$("#fm").open=innerWidth>700;hud()}
+function start(name,g,pref){const sn=P(LN);
+ G={name,g,pref,age:0,mon:0,mt:0,money:0,food:80,hyg:80,en:80,mood:80,hp:100,smart:R(30,70),look:R(30,70),edu:0,grade:60,exp:0,job:null,home:{n:"Family home",r:0},miss:0,lone:0,heart:0,low:0,dep:0,ring:0,worked:0,uni:0,sch:0,over:0,outfit:[],t:{kind:0,honest:0,rude:0},ppl:[],log:[],sn};
+ const a=[mk("f",R(24,38),"parent",sn),mk("m",R(25,40),"parent",sn)],ns=P([0,0,1,1,2,3]);for(let i=0;i<ns;i++)a.push(mk(P(["m","f"]),R(1,10),"sibling",sn));
+ begin();a.forEach(n=>addPerson(n,R(-22,-10),R(-9,-6)));
+ log(`👶 ${esc(name)} ${sn} is born! Parents: ${a[0].name.split(" ")[0]} and ${a[1].name.split(" ")[0]}. ${ns?`You have ${ns} older sibling${ns>1?"s":""}.`:"You're an only child."} Walk with WASD / arrows or drag. The yellow pads are doors.`,"good");hud();X()}
+function load(){try{const s=JSON.parse(ls());G=s;const ps=G.ppl;G.ppl=[];begin();ps.forEach(n=>addPerson(n,n.role=="friend"||n.role=="partner"||n.role=="spouse"?R(-30,30):R(-22,-10),n.role=="friend"||n.role=="partner"||n.role=="spouse"?0:R(-9,-6)));hud();X()}catch(e){G=null}}
+let talkN=null,busy=0;
+/* ---------- Ollama: smart NPCs + free-text actions ---------- */
+const AI={url:"http://localhost:11434",model:"",on:false,models:[]};
+try{Object.assign(AI,JSON.parse(localStorage.getItem("blife-ai")||"{}"))}catch(e){}
+const saveAI=()=>{try{localStorage.setItem("blife-ai",JSON.stringify({url:AI.url,model:AI.model,on:AI.on}))}catch(e){}};
+async function llm(sys,user){const c=new AbortController(),tm=setTimeout(()=>c.abort(),45000);
+ try{const r=await fetch(AI.url+"/api/chat",{method:"POST",signal:c.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify({model:AI.model,stream:false,format:"json",options:{temperature:.8},messages:[{role:"system",content:sys},{role:"user",content:user}]})});
+  if(!r.ok)throw new Error(r.status);const j=await r.json();return JSON.parse(j.message.content)}finally{clearTimeout(tm)}}
+async function npcAI(n,t){n.notes=n.notes||[];n.hist=n.hist||[];const p=n.p,rep=G.t.kind-G.t.rude*2;
+ const sys=`You role-play ${n.name}, a ${n.age}-year-old ${roleL(n).toLowerCase()} of the player (${G.name}, ${G.age<5?"a baby who can only babble, cry or gesture":G.age+" years old"}) in a life simulator. Personality (0-100): warmth ${p.warm}, temper ${p.temper}, romantic ${p.roman}, honesty ${p.honest}. Relationship: affection ${Math.round(n.aff)}/100, trust ${Math.round(n.trust)}/100${n.st?`. You currently feel ${n.st}`:""}. The player's reputation: ${rep>8?"kind":rep<-6?"rude":"ordinary"}. Your memories of the player: ${n.notes.join("; ")||"none"}. Recent exchanges: ${n.hist.join(" | ")||"none"}. Stay in character, speak naturally in 1-2 short sentences and react to exactly what the player says or does. Keep everything family-friendly; romance or flirting involving anyone under 18 is never okay, so react with discomfort. Reply ONLY with JSON: {"say":"...","aff":<int -15..15>,"trust":<int -10..10>,"note":"<memory of this moment, max 12 words>"}`;
+ const j=await llm(sys,`The player ${G.age<5?"(a baby) ":""}says or does: ${t}`);
+ const a=C(Math.round(+j.aff||0),-15,15),tr=C(Math.round(+j.trust||0),-10,10),say=String(j.say||"…").slice(0,220);
+ n.aff=C(n.aff+a);n.trust=C(n.trust+tr);n.seen=1;
+ if(j.note){n.notes.push(String(j.note).slice(0,90));if(n.notes.length>8)n.notes.shift()}
+ n.hist.push(`Player: ${t.slice(0,80)} / You: ${say.slice(0,80)}`);if(n.hist.length>4)n.hist.shift();
+ G.t.kind+=a>5?1:0;G.t.rude+=a<-5?1:0;G.mood+=a>5?2:a<-5?-3:0;
+ log(`${n.name}: “${esc(say)}”`,a<0?"bad":a>5?"good":"")}
+async function gmAI(t){const pl=PL.map(p=>[p[0],Math.hypot(me.position.x-p.door[0],me.position.z-p.door[1])]).sort((a,b)=>a[1]-b[1])[0],where=pl[1]<8?"near the "+pl[0]:"out on the street";
+ const sys=`You are the narrator of a life simulator. The player is ${G.name}, age ${G.age} (${stage()}), ${where}. Money $${Math.round(G.money)}; food ${Math.round(G.food)}, cleanliness ${Math.round(G.hyg)}, energy ${Math.round(G.en)}, mood ${Math.round(G.mood)}, health ${Math.round(G.hp)}; ${G.job?"works as "+G.job.n:"no job"}; ${G.home?"lives in "+G.home.n:"is homeless"}. Narrate in 1-2 sentences what happens when the player does what they describe, realistically, family-friendly, and fitting their age. Never grant jobs, homes, big money or relationships: the game has places for those (Office for jobs, Shop for homes, clothes and rings, Clinic for doctors). Only small realistic effects. Reply ONLY with JSON: {"narration":"...","mood":<int -10..10>,"food":<int -30..30>,"hyg":<int -30..30>,"en":<int -30..30>,"hp":<int -8..8>,"money":<int -100..20>,"secs":<int 3..30>}`;
+ const j=await llm(sys,`The player does: ${t}`),k=(v,a,b)=>C(Math.round(+v||0),a,b);
+ G.mood+=k(j.mood,-10,10);G.food+=k(j.food,-30,30);G.hyg+=k(j.hyg,-30,30);G.en+=k(j.en,-30,30);G.hp+=k(j.hp,-8,8);
+ const m=k(j.money,-100,20);if(G.money+m>=0)G.money+=m;else log("You can't afford that.","bad");
+ log(esc(String(j.narration||"…").slice(0,260)));return k(j.secs,3,30)}
+// Fallback when Ollama is off: map words to the built-in reactions
+function offline(n,t){const s=t.toLowerCase(),h=r=>r.test(s);
+ const id=h(/stupid|idiot|hate|shut up|ugly|dumb/)?"insult":h(/yell|fight|angry|argue|scream/)?"argue":h(/hug|love|thank|sorry|proud|pretty|beautiful|handsome|miss you|compliment/)?"compliment":h(/joke|funny|laugh|haha/)?"joke":h(/help|cook|clean|bring|carry/)?"help":h(/gift|flower|present/)?"gift":h(/\blie\b|pretend|fib/)?"lie":"chat";
+ if(n){inter(n,G.age<5?"giggle":id,1);if(!G.hinted){G.hinted=1;log("💡 Press the 🧠 button to connect Ollama, so people understand what you actually say.")}}
+ else{G.mood+=1;log("You do that. (Connect Ollama with the 🧠 button and I'll narrate what happens.)")}}
+async function talk(t){busy=1;const n=talkN;log(`You: ${esc(t)}`);hud();let s=6;
+ try{if(AI.on){if(n)await npcAI(n,t);else s=await gmAI(t)||6}else offline(n,t)}
+ catch(e){log("🧠 The AI didn't answer ("+(e.name=="AbortError"?"timeout":"error")+"). Using simple reactions; check the 🧠 settings.","bad");offline(n,t)}
+ busy=0;use(s)}
+function send(){const t=$("#say").value.trim().slice(0,200);if(!t||busy||MO||!G||G.over)return;$("#say").value="";talk(t)}
+$("#say").addEventListener("keydown",e=>{if(e.key=="Enter")send()});$("#sb").onclick=send;$("#say").addEventListener("focus",()=>{for(const k in keys)keys[k]=0});
+function side(){const o=["spouse","partner","parent","sibling","child"],F=G.ppl.filter(n=>o.includes(n.role)).sort((a,b)=>o.indexOf(a.role)-o.indexOf(b.role));
+ $("#fs").textContent=`👨‍👩‍👧 Family (${F.length})`;
+ $("#fl").innerHTML=F.map(n=>`<div class=fr><b>${n.role=="spouse"?"💍 ":n.role=="partner"?"💕 ":""}${roleL(n)}</b> ${n.name.split(" ")[0]} <small>${n.age}${n.eng?" · engaged":""}${n.st?" · "+n.st:""}</small><div class=ab><i style="width:${Math.round(n.aff)}%"></i></div></div>`).join("")||"<small>No family around.</small>";
+ const f=G.ppl.filter(n=>n.role=="friend").length;$("#fc").textContent=`👥 ${f} friend${f==1?"":"s"}`;
+ $("#aib").textContent=AI.on?`🧠 AI: ${AI.model}`:"🧠 AI: off";
+ $("#to").textContent=busy?"… thinking":talkN?`→ talking to ${roleL(talkN)} ${talkN.name.split(" ")[0]}`:"→ doing something (walk up to someone to talk to them)"}
+function aiMenu(note){const ms=[...new Set([AI.model,...AI.models].filter(Boolean))],back=()=>{!G&&startMenu()},rd=fv=>{AI.url=(fv.au||AI.url).trim().replace(/\/$/,"");if(fv.am)AI.model=fv.am};
+ M("🧠 Ollama (smart NPCs)",[["🔌 Test connection & load models",fv=>{rd(fv);testAI()}],["💾 Save & turn on",fv=>{rd(fv);AI.on=!!AI.model;saveAI();hud();if(G)log(AI.on?`🧠 People now think with ${AI.model}.`:"Pick a model first (Test connection).","good");back()}],["Turn AI off",()=>{AI.on=false;saveAI();hud();back()}],["Close",back]],
+ `${note||`Runs on your own computer. Install Ollama, run <code>ollama pull llama3.2</code>, then start it allowing this site: <code>OLLAMA_ORIGINS=${location.origin} ollama serve</code>`}<label>Ollama URL<input id=au value="${esc(AI.url)}"></label><label>Model<select id=am>${ms.map(m=>`<option${m==AI.model?" selected":""}>${esc(m)}</option>`).join("")||"<option value=''>(click Test first)</option>"}</select></label>`)}
+async function testAI(){try{const r=await fetch(AI.url+"/api/tags"),j=await r.json();AI.models=(j.models||[]).map(m=>m.name);if(!AI.models.includes(AI.model))AI.model=AI.models[0]||"";
+ aiMenu(AI.models.length?`✅ Connected. ${AI.models.length} model(s) found.`:"✅ Connected, but no models installed yet. Run <code>ollama pull llama3.2</code>.")}
+ catch(e){aiMenu(`❌ Couldn't reach Ollama at ${esc(AI.url)}. Check it's running and was started with <code>OLLAMA_ORIGINS=${location.origin}</code>. Your browser may also ask to allow access to local devices.`)}}
+function startMenu(){M("🌱 Blocky Life",[["Be born 👶",fv=>start(fv.nm||"Alex",fv.gd,fv.pf)],...(ls()?[["Continue saved life",load]]:[]),["🧠 Set up Ollama (smart NPCs)",()=>aiMenu()]],
+ `Live a whole life in a blocky town. <label>Your name <input id=nm value="Alex"></label><label>You are <select id=gd><option value=m>A boy<option value=f>A girl</select></label><label>You are attracted to <select id=pf><option value=f>Girls<option value=m>Boys<option value=any>Anyone, I don't mind</select></label>`)}
+startMenu();
+</script></body></html>
